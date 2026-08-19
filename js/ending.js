@@ -1,4 +1,4 @@
-// ■ js/ending.js (インターバル追加＆パーティクル爆発演出 完全版)
+// ■ js/ending.js (インターバル追加＆パーティクル負荷軽減 完全版)
 
 let endingTimer = 0;
 let endingStep = 0;
@@ -7,9 +7,8 @@ let endingParticles = [];
 let endingFadeAlpha = 0;
 let endingStepTimer = 0;
 
-// アニメーション制御用変数
 let endingSubState = 0; 
-let endingTextAlpha = 1.0; // テキストの透明度制御
+let endingTextAlpha = 1.0; 
 
 function startEnding() {
     gameState = 'ending';
@@ -30,7 +29,6 @@ function startEnding() {
     updateUI();
 }
 
-// タップ（クリック）によるスキップ処理
 function skipEnding() {
     if (gameState !== 'ending') return;
     stopAllBGM();
@@ -40,21 +38,23 @@ function skipEnding() {
     updateUI();
 }
 
-// エンディング専用のパーティクル生成（本編のcreateExplosion相当）
 function createEndingExplosion(x, y, radius) {
-    const particleCount = Math.floor(radius * 0.6) + 15;
+    // 画面上にパーティクルが120個以上ある場合は生成を制限して軽量化
+    if (endingParticles.length > 120) return;
+
+    const particleCount = Math.floor(radius * 0.4) + 10;
     for (let i = 0; i < particleCount; i++) {
         const angle = Math.random() * Math.PI * 2;
-        const speed = Math.random() * 5 + 2;
+        const speed = Math.random() * 4 + 2;
 
         endingParticles.push({
             x: x,
             y: y,
             vx: Math.cos(angle) * speed,
             vy: Math.sin(angle) * speed,
-            radius: Math.random() * 3.5 + 1.5,
+            radius: Math.random() * 3 + 1,
             alpha: 1.0,
-            decay: Math.random() * 0.02 + 0.015,
+            decay: Math.random() * 0.03 + 0.02,
             color: "rgba(0, 210, 255, 0.9)"
         });
     }
@@ -64,7 +64,6 @@ function updateEnding() {
     endingTimer++;
     endingStepTimer++;
 
-    // パーティクル更新
     for (let i = endingParticles.length - 1; i >= 0; i--) {
         const p = endingParticles[i];
         p.x += p.vx;
@@ -73,20 +72,16 @@ function updateEnding() {
         if (p.alpha <= 0) endingParticles.splice(i, 1);
     }
 
-    // 1ステップの時間設定 (表示:約6秒 ＋ 切り替えの間:約1秒 ＝ 合計約7秒 / 420フレーム)
     const STEP_DURATION = 420; 
-    const INTERVAL_START = 360; // 360フレーム目からブラックアウト開始
+    const INTERVAL_START = 360; 
 
-    // 各ステップの切り替え前（約1秒間）のテキストフェードアウト・間（インターバル）設定
     if (endingStepTimer >= INTERVAL_START && endingStep < 4) {
         endingTextAlpha = Math.max(0, 1.0 - (endingStepTimer - INTERVAL_START) / 30);
     } else {
         endingTextAlpha = 1.0;
     }
 
-    // 各配列の演出制御
     if (endingStep === 0) {
-        // 【配列①】Thank you for playing! / Cure Attack! ALL STAGES CLEARED
         if (endingStepTimer === 30) {
             const outerY = [60, 60, 315, 315, 315];
             const outerX = [90, 285, 60, 187.5, 315];
@@ -116,7 +111,6 @@ function updateEnding() {
         }
     }
     else if (endingStep === 1) {
-        // 【配列②】Game design / アンミン Annmin
         if (endingStepTimer === 30) {
             endingCircles = [
                 { x: 187.5, y: 70, radius: 8, targetRadius: 35, expanding: true },
@@ -141,7 +135,6 @@ function updateEnding() {
         }
     }
     else if (endingStep === 2) {
-        // 【配列③】GRAPHICS & PROGRAMMING / ジェミニ Gemini
         if (endingStepTimer === 30) {
             const center = { x: 187.5, y: 187.5 };
             const count = 8;
@@ -172,7 +165,6 @@ function updateEnding() {
         }
     }
     else if (endingStep === 3) {
-        // 【配列④】MUSIC & SOUND EFFECTS / 魔王魂 maou damashii
         if (endingStepTimer === 30 && endingSubState === 0) {
             endingSubState = 1;
             for (let i = 0; i < 5; i++) {
@@ -220,7 +212,6 @@ function updateEnding() {
         }
     }
     else if (endingStep === 4) {
-        // 【配列⑤】CONGRATULATIONS!
         if (endingStepTimer === 30) {
             endingCircles = [
                 { x: 60, y: 60, radius: 8, targetRadius: 45, expanding: true },
@@ -247,7 +238,6 @@ function updateEnding() {
             endingCircles = [];
         }
 
-        // ラストの超低速ジワーッとフェードアウト
         if (endingStepTimer >= 300) {
             endingFadeAlpha += 0.004;
             if (endingFadeAlpha >= 1.0) {
@@ -268,7 +258,6 @@ function nextEndingStep() {
     endingCircles = [];
 }
 
-// 連鎖消滅演出＋弾ける爆発エフェクトの呼び出し
 function triggerEndingChain() {
     if (endingCircles.length === 0) return;
     
@@ -288,7 +277,6 @@ function drawEnding(ctx) {
     ctx.fillStyle = "#0a0a10";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // 円の描画
     endingCircles.forEach(c => {
         ctx.beginPath();
         ctx.arc(c.x, c.y, c.radius, 0, Math.PI * 2);
@@ -299,7 +287,6 @@ function drawEnding(ctx) {
         ctx.stroke();
     });
 
-    // パーティクル（爆発エフェクト）描画
     for (let p of endingParticles) {
         ctx.save();
         ctx.globalAlpha = p.alpha;
@@ -310,7 +297,6 @@ function drawEnding(ctx) {
         ctx.restore();
     }
 
-    // 各ステップのテキスト描画（透明度 endingTextAlpha による滑らかな切り替え）
     ctx.save();
     ctx.globalAlpha = endingTextAlpha;
     ctx.textAlign = "center";
@@ -364,7 +350,6 @@ function drawEnding(ctx) {
 
     ctx.restore();
 
-    // フェードアウト用黒オーバーレイ
     if (endingFadeAlpha > 0) {
         ctx.fillStyle = `rgba(0, 0, 0, ${endingFadeAlpha})`;
         ctx.fillRect(0, 0, canvas.width, canvas.height);

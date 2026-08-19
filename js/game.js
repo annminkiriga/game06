@@ -1,4 +1,4 @@
-// ■game.js (レコード機能・スマホ操作補正対応 完全版)
+// ■ game.js (軽量化・サウンドプール・プリロード対応 完全版)
 
 // 1. キャンバスの準備
 const canvas = document.getElementById('gameCanvas');
@@ -11,9 +11,6 @@ const titleImg = new Image();
 titleImg.src = 'images/title01.png';
 
 ctx.imageSmoothingEnabled = false;
-ctx.mozImageSmoothingEnabled = false;
-ctx.webkitImageSmoothingEnabled = false;
-ctx.msImageSmoothingEnabled = false;
 
 const uiText = document.querySelector('.ui-text');
 const uiPlayControls = document.getElementById('ui-play-controls');
@@ -26,25 +23,95 @@ const btnPauseBack = document.getElementById('btn-pause-back');
 const btnAction = document.getElementById('btn-action');
 const btnBack = document.getElementById('btn-back');
 
-// サウンド管理
+// ==========================================
+// ★ サウンド管理 & サウンドプール（メモリリーク防止）
+// ==========================================
 const sounds = {
     bgmSelect: new Audio('sounds/maou_bgm_cyber21.mp3'),
     bgmPlay: new Audio('sounds/maou_bgm_cyber44.mp3'),
     bgmBoss: new Audio('sounds/maou_bgm_cyber27.mp3'),
-    bgmEnding: new Audio('sounds/maou_bgm_cyber04.mp3'), // ★追加
-    seClear: new Audio('sounds/maou_se_magical01.wav'),
-    seBossClear: new Audio('sounds/maou_se_effect11.wav'),
-    seTapCircle: new Audio('sounds/maou_se_magic_ice01.wav'),
-    seKillVirus: new Audio('sounds/maou_se_system20.wav')
+    bgmEnding: new Audio('sounds/maou_bgm_cyber04.mp3')
 };
 
 sounds.bgmSelect.loop = true;
 sounds.bgmPlay.loop = true;
 sounds.bgmBoss.loop = true;
-sounds.bgmEnding.loop = true; // ★追加
+sounds.bgmEnding.loop = true;
+
+// SE用のサウンドプール（cloneNodeを使わず、事前に複数作成して回す）
+const sePools = {
+    seClear: Array.from({ length: 2 }, () => new Audio('sounds/maou_se_magical01.wav')),
+    seBossClear: Array.from({ length: 2 }, () => new Audio('sounds/maou_se_effect11.wav')),
+    seTapCircle: Array.from({ length: 6 }, () => new Audio('sounds/maou_se_magic_ice01.wav')),
+    seKillVirus: Array.from({ length: 6 }, () => new Audio('sounds/maou_se_system20.wav'))
+};
+
+const poolIndexes = {
+    seClear: 0,
+    seBossClear: 0,
+    seTapCircle: 0,
+    seKillVirus: 0
+};
 
 let currentBgm = null;
 let isAudioUnlocked = false;
+
+// cloneNodeを使わずプールから再生する軽量関数
+function playSE(seKey) {
+    const pool = sePools[seKey];
+    if (!pool) return;
+    
+    const audio = pool[poolIndexes[seKey]];
+    audio.currentTime = 0;
+    audio.play().catch(() => {});
+    
+    poolIndexes[seKey] = (poolIndexes[seKey] + 1) % pool.length;
+}
+
+// ==========================================
+// ★ 素材の事前ロード（プリロード機能）
+// ==========================================
+let isPreloaded = false;
+
+function preloadAssets() {
+    const imagesToLoad = [
+        titleImg, mapImg, rbcImg, wbcImg, bossImg,
+        virusImages.red, virusImages.blue, virusImages.yellow
+    ];
+
+    const audioToLoad = [
+        sounds.bgmSelect, sounds.bgmPlay, sounds.bgmBoss, sounds.bgmEnding,
+        ...sePools.seClear, ...sePools.seBossClear, ...sePools.seTapCircle, ...sePools.seKillVirus
+    ];
+
+    let loadedCount = 0;
+    const totalAssets = imagesToLoad.length + audioToLoad.length;
+
+    function checkProgress() {
+        loadedCount++;
+        if (loadedCount >= totalAssets) {
+            isPreloaded = true;
+        }
+    }
+
+    imagesToLoad.forEach(img => {
+        if (img.complete) {
+            checkProgress();
+        } else {
+            img.onload = checkProgress;
+            img.onerror = checkProgress;
+        }
+    });
+
+    audioToLoad.forEach(audio => {
+        audio.preload = 'auto';
+        audio.addEventListener('canplaythrough', checkProgress, { once: true });
+        setTimeout(checkProgress, 1500); // 遅延対策のセーフティ
+    });
+}
+
+// 起動時にプリロード開始
+preloadAssets();
 
 function unlockAudio() {
     if (isAudioUnlocked) return Promise.resolve();
@@ -63,7 +130,12 @@ function unlockAudio() {
             source.start(0);
         }
 
-        const unlockPromises = Object.values(sounds).map(audio => {
+        const allAudioList = [
+            sounds.bgmSelect, sounds.bgmPlay, sounds.bgmBoss, sounds.bgmEnding,
+            ...sePools.seClear, ...sePools.seBossClear, ...sePools.seTapCircle, ...sePools.seKillVirus
+        ];
+
+        const unlockPromises = allAudioList.map(audio => {
             audio.muted = true;
             const p = audio.play();
             if (p !== undefined) {
@@ -115,11 +187,6 @@ function resumeBGM() {
     if (currentBgm) {
         currentBgm.play().catch(err => {});
     }
-}
-
-function playSE(seAudio) {
-    const soundClone = seAudio.cloneNode();
-    soundClone.play().catch(err => {});
 }
 
 function drawRoundRect(ctx, x, y, width, height, radius) {
@@ -345,7 +412,6 @@ function startPress(e) {
     const coords = getCanvasCoords(e);
     const maxStages = getMaxStages();
 
-    // ★ エンディング中のタップでタイトル画面へスキップ
     if (gameState === 'ending') {
         skipEnding();
         return;
@@ -421,13 +487,13 @@ function startPress(e) {
                     if (gameState !== 'playing') return;
 
                     const target = item.circle;
-                    playSE(sounds.seTapCircle);
+                    playSE('seTapCircle');
                     createExplosion(target.x, target.y, target.radius);
 
                     for (let j = viruses.length - 1; j >= 0; j--) {
                         if (viruses[j].checkCollision(target.x, target.y, target.radius)) {
                             if (!viruses[j].isDying) {
-                                playSE(sounds.seKillVirus);
+                                playSE('seKillVirus');
                                 viruses[j].isKilled();
                                 stageKillCount++;
                             }
@@ -522,20 +588,23 @@ function endPress() {
 }
 
 function createExplosion(x, y, radius) {
-    const particleCount = Math.floor(radius * 0.5) + 20; 
+    // 描画負荷軽減のため生成上限を調整
+    if (particles.length > 120) return;
+
+    const particleCount = Math.floor(radius * 0.4) + 12; 
     
     for (let i = 0; i < particleCount; i++) {
         const angle = Math.random() * Math.PI * 2;
-        const speed = Math.random() * 6 + 2; 
+        const speed = Math.random() * 5 + 2; 
 
         particles.push({
             x: x,
             y: y,
             vx: Math.cos(angle) * speed,
             vy: Math.sin(angle) * speed,
-            radius: Math.random() * 4 + 2, 
+            radius: Math.random() * 3.5 + 1.5, 
             alpha: 1, 
-            decay: Math.random() * 0.02 + 0.015, 
+            decay: Math.random() * 0.025 + 0.02, 
             color: "rgba(0, 210, 255, 0.9)"
         });
     }
@@ -593,7 +662,6 @@ function calculateClearRank() {
         }
     }
 
-    // クリア時にレコードを保存
     const scoreVal = isTimeBased ? clearTimeSec : tapCount;
     saveRecord(selectedStage, clearRank, scoreVal, isTimeBased);
 }
@@ -641,7 +709,6 @@ function updateUI() {
         uiText.innerText = `✨ STAGE ${selectedStage} クリア！ ✨\n${resultDetail} / 評価: 【${clearRank}】ランク\n${specialTitle ? specialTitle + "\n" : ""}お見事！ウイルスを完全に死滅させました！`;
         uiButtonsDiv.style.display = 'block';
 
-        // ★ ステージ50（最終ステージ）クリア時の分岐処理
         if (selectedStage === getMaxStages()) {
             btnAction.innerText = "エンディングへ";
             btnAction.style.display = 'block';
@@ -662,14 +729,13 @@ function updateUI() {
         btnBack.innerText = "ステージ選択に戻る";
     }
     else if (gameState === 'ending') {
-        uiText.innerText = "🎉 全ステージクリアおめでとうございます！";// 🎉\nスタッフロール再生中...";
+        uiText.innerText = "🎉 全ステージクリアおめでとうございます！";
     }
 }
 
 function handleActionBtn() {
     if (gameState === 'clear') {
         if (selectedStage === getMaxStages()) {
-            // ステージ50クリアからエンディングへ
             startEnding();
         } else if (selectedStage < getMaxStages()) {
             selectedStage++;
@@ -681,13 +747,18 @@ function handleActionBtn() {
 }
 
 function initGame(stageNum) {
+    // 既存タイマーの完全クリア
     chainTimeouts.forEach(id => clearTimeout(id));
-    chainTimeouts = [];
+    chainTimeouts.length = 0;
 
-    fixedCircles = [];
-    particles = [];
-    lineEffects = [];
-    viruses = [];
+    // 配列の要素を完全にリセット（ガベージコレクション用）
+    fixedCircles.length = 0;
+    particles.length = 0;
+    lineEffects.length = 0;
+    viruses.length = 0;
+    rbcList.length = 0;
+    wbcList.length = 0;
+
     isPressing = false;
     currentCircle = null;
     virusSpawnTimer = 0;
@@ -706,7 +777,6 @@ function initGame(stageNum) {
 
     const layout = stageInfo.initialLayout;
 
-    rbcList = [];
     if (layout.rbc && layout.rbc.length > 0) {
         layout.rbc.forEach(rData => {
             const tempRbc = new RedBloodCell(canvas.width, canvas.height, rData.move || { type: 'none' });
@@ -718,7 +788,6 @@ function initGame(stageNum) {
         });
     }
 
-    wbcList = [];
     if (layout.wbc && layout.wbc.length > 0) {
         layout.wbc.forEach(wData => {
             const tempWbc = new WhiteBloodCell(canvas.width, canvas.height);
@@ -812,7 +881,6 @@ function gameLoop() {
 
         ctx.textAlign = "center";
         if (rec) {
-            // ランクの色付け
             const rankColors = { 'S': '#ffea00', 'A': '#ff3366', 'B': '#00b4ff', 'C': '#aaa' };
             ctx.fillStyle = rankColors[rec.rank] || '#fff';
             ctx.font = "bold 26px sans-serif";
@@ -962,7 +1030,7 @@ function gameLoop() {
                     gameState = 'clear';
                     calculateClearRank();
                     stopAllBGM(); 
-                    playSE(sounds.seBossClear);
+                    playSE('seBossClear');
                     updateUI();
                 }
             } 
@@ -971,7 +1039,7 @@ function gameLoop() {
                     gameState = 'clear';
                     calculateClearRank();
                     stopAllBGM(); 
-                    playSE(sounds.seClear);
+                    playSE('seClear');
                     updateUI();
                 }
             } 
@@ -980,7 +1048,7 @@ function gameLoop() {
                     gameState = 'clear';
                     calculateClearRank();
                     stopAllBGM(); 
-                    playSE(sounds.seClear);
+                    playSE('seClear');
                     updateUI();
                 }
             }
@@ -1000,7 +1068,7 @@ function gameLoop() {
                     const rx = boss.x + (Math.random() - 0.5) * (boss.fullWidth / 3);
                     const ry = boss.y + (Math.random() - 0.5) * (boss.fullHeight / 3);
                     createExplosion(rx, ry, Math.random() * 25 + 15);
-                    playSE(sounds.seKillVirus);
+                    playSE('seKillVirus');
                 }
             }
 
@@ -1229,7 +1297,7 @@ function gameLoop() {
             ctx.fillText("GAME OVER", canvas.width / 2, canvas.height / 2);
         }
     }
-// エンディング画面の描画＆更新
+
     if (gameState === 'ending') {
         updateEnding();
         drawEnding(ctx);

@@ -103,7 +103,7 @@ class Virus {
 
         const spriteWidth = this.img.width / 4;
         const spriteHeight = this.img.height; 
-        const sx = 0; // 4パターン画像の一番左（1コマ目）のみを使用
+        const sx = 0; // 1コマ目固定
 
         ctx.save();
 
